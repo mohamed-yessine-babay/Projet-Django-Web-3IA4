@@ -21,9 +21,11 @@ from EntrepriseApp.views import RegistrationView
 from .views import homePage, homePageWithName
 from rest_framework.routers import DefaultRouter
 from ExpeditionApp.api_views import ExpeditionViewSet
+from VehiculeApp.api_views import VehiculeViewSet
 
 router = DefaultRouter()
 router.register('expeditions', ExpeditionViewSet)
+router.register('vehicules', VehiculeViewSet)
 urlpatterns = [
     path("", homePage),
     # path('api/expeditions/', ExpeditionList.as_view()),
