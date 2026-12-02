@@ -68,8 +68,15 @@ Les expéditions de test créées par ces POST ont ensuite été supprimées.
 | Endpoint | Méthodes |
 |---|---|
 | `/api/` | GET — racine du `DefaultRouter` |
+| `/api/entreprises/` | GET |
+| `/api/entreprises/<int:pk>/` | GET |
 | `/api/expeditions/` | GET, POST |
 | `/api/expeditions/<int:pk>/` | GET, PUT, PATCH, DELETE |
+| `/api/expeditions/<int:pk>/offres/` | GET — offres de l'expédition |
+| `/api/offres/` | GET, POST |
+| `/api/offres/<int:pk>/` | GET, PUT, PATCH, DELETE |
+| `/api/vehicules/` | GET, POST |
+| `/api/vehicules/<int:pk>/` | GET, PUT, PATCH, DELETE |
 
 ## Réponses aux questions
 
