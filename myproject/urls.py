@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 
+from EntrepriseApp.api_views import EntrepriseViewSet
 from EntrepriseApp.views import RegistrationView
 from .views import homePage, homePageWithName
 from rest_framework.routers import DefaultRouter
@@ -25,6 +26,7 @@ from OffreApp.api_views import OffreViewSet
 from VehiculeApp.api_views import VehiculeViewSet
 
 router = DefaultRouter()
+router.register('entreprises', EntrepriseViewSet)
 router.register('expeditions', ExpeditionViewSet)
 router.register('offres', OffreViewSet)
 router.register('vehicules', VehiculeViewSet)
