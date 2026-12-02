@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import models
 from EntrepriseApp.models import Entreprise
 from django.utils import timezone
@@ -11,7 +13,7 @@ class Expedition(models.Model):
                              editable=False)
   ville_depart=models.CharField(max_length=100)
   ville_arrive=models.CharField(max_length=100)
-  poids_kg=models.DecimalField(max_digits=10, decimal_places=3, validators=[MinValueValidator(0.001, "Un poids nul ne peux pas etre accepte")])
+  poids_kg=models.DecimalField(max_digits=10, decimal_places=3, validators=[MinValueValidator(Decimal('0.001'), "Un poids nul ne peux pas etre accepte")])
   date_souhaite=models.DateField()
   description=models.TextField(max_length=100)
   statut=models.CharField(max_length=20,
