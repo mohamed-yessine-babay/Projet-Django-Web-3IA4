@@ -4,8 +4,11 @@ from .models import Expedition
 
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from OffreApp.serializers import OffreSerializer
 
 from .models import Expedition
 from .serializers import ExpeditionSerializer
@@ -63,3 +66,12 @@ class ExpeditionDetail(APIView):
 class ExpeditionViewSet(viewsets.ModelViewSet):
   queryset = Expedition.objects.all()
   serializer_class = ExpeditionSerializer
+
+  @action(detail=True, methods=['get'])
+  def offres(self, request, pk=None):
+    expedition = self.get_object()
+    serializer = OffreSerializer(
+      expedition.offres.select_related('expedition', 'vehicule', 'transporteur'),
+      many=True,
+    )
+    return Response(serializer.data)
