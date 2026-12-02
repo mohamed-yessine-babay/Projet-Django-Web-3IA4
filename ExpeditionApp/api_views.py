@@ -2,6 +2,64 @@ from rest_framework import viewsets
 from .serializers import ExpeditionSerializer
 from .models import Expedition
 
+from django.shortcuts import get_object_or_404
+from rest_framework import status, viewsets
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import Expedition
+from .serializers import ExpeditionSerializer
+
+
+class ExpeditionList(APIView):
+    def get(self, request):
+        expeditions = Expedition.objects.all()
+        serializer = ExpeditionSerializer(expeditions, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = ExpeditionSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ExpeditionDetail(APIView):
+    def get_object(self, pk):
+        return get_object_or_404(Expedition, pk=pk)
+
+    def get(self, request, pk):
+        expedition = self.get_object(pk)
+        serializer = ExpeditionSerializer(expedition)
+        return Response(serializer.data)
+
+    def put(self, request, pk):
+        expedition = self.get_object(pk)
+        serializer = ExpeditionSerializer(expedition, data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request, pk):
+        expedition = self.get_object(pk)
+        serializer = ExpeditionSerializer(
+            expedition,
+            data=request.data,
+            partial=True,
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        expedition = self.get_object(pk)
+        expedition.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class ExpeditionViewSet(viewsets.ModelViewSet):
   queryset = Expedition.objects.all()
   serializer_class = ExpeditionSerializer
