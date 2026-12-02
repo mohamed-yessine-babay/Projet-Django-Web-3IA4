@@ -49,9 +49,10 @@ class EntrepriseAPITests(TestCase):
         self.client = APIClient()
         self.list_url = "/api/entreprises/"
 
-        chargeur_user = Utilisateur.objects.create_user(
+        self.chargeur_user = Utilisateur.objects.create_user(
             username="entreprise_chargeur",
             email="entreprise.chargeur@gmail.com",
+            password="WorkshopPassword1!",
             role="chargeur",
         )
         self.chargeur = Entreprise.objects.create(
@@ -59,11 +60,12 @@ class EntrepriseAPITests(TestCase):
             matricule_fiscal="1234567/A/B/M301",
             type_entreprise="chargeur",
             adress="Adresse de test valide a Tunis",
-            gerant=chargeur_user,
+            gerant=self.chargeur_user,
         )
-        transporteur_user = Utilisateur.objects.create_user(
+        self.transporteur_user = Utilisateur.objects.create_user(
             username="entreprise_transporteur",
             email="entreprise.transporteur@gmail.com",
+            password="WorkshopPassword1!",
             role="transporteur",
         )
         self.transporteur = Entreprise.objects.create(
@@ -71,8 +73,9 @@ class EntrepriseAPITests(TestCase):
             matricule_fiscal="1234568/A/B/M302",
             type_entreprise="transporteur",
             adress="Adresse de test valide a Sfax",
-            gerant=transporteur_user,
+            gerant=self.transporteur_user,
         )
+        self.client.force_authenticate(user=self.chargeur_user)
         self.vehicule = Vehicule.objects.create(
             immatriculation="ENT-VEH-001",
             type_vehicule="camionnette",
@@ -113,3 +116,65 @@ class EntrepriseAPITests(TestCase):
         self.assertEqual(put_response.status_code, 405)
         self.assertEqual(patch_response.status_code, 405)
         self.assertEqual(delete_response.status_code, 405)
+
+    def test_anonymous_request_returns_401(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, 401)
+
+    def test_drf_token_and_jwt_authentication(self):
+        self.client.force_authenticate(user=None)
+
+        token_resp = self.client.post(
+            "/api/auth/token/",
+            {"username": "entreprise_chargeur", "password": "WorkshopPassword1!"},
+            format="json",
+        )
+        self.assertEqual(token_resp.status_code, 200)
+        drf_token = token_resp.data["token"]
+        self.assertEqual(
+            self.client.get(
+                self.list_url,
+                HTTP_AUTHORIZATION=f"Token {drf_token}",
+            ).status_code,
+            200,
+        )
+
+        jwt_resp = self.client.post(
+            "/api/auth/jwt/",
+            {"username": "entreprise_chargeur", "password": "WorkshopPassword1!"},
+            format="json",
+        )
+        self.assertEqual(jwt_resp.status_code, 200)
+        access = jwt_resp.data["access"]
+        refresh = jwt_resp.data["refresh"]
+
+        self.assertEqual(
+            self.client.get(
+                self.list_url,
+                HTTP_AUTHORIZATION=f"Bearer {access}",
+            ).status_code,
+            200,
+        )
+        tampered = access[:-1] + ("A" if access[-1] != "A" else "B")
+        self.assertEqual(
+            self.client.get(
+                self.list_url,
+                HTTP_AUTHORIZATION=f"Bearer {tampered}",
+            ).status_code,
+            401,
+        )
+
+        refresh_resp = self.client.post(
+            "/api/auth/jwt/refresh/",
+            {"refresh": refresh},
+            format="json",
+        )
+        self.assertEqual(refresh_resp.status_code, 200)
+        self.assertEqual(
+            self.client.get(
+                self.list_url,
+                HTTP_AUTHORIZATION=f"Bearer {refresh_resp.data['access']}",
+            ).status_code,
+            200,
+        )

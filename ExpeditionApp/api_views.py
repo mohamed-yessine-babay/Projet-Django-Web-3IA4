@@ -5,9 +5,12 @@ from .models import Expedition
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from myproject.permissions import IsChargeur, IsOwnerEntrepriseOrAdmin
 from OffreApp.serializers import OffreSerializer
 
 from .models import Expedition
@@ -66,6 +69,19 @@ class ExpeditionDetail(APIView):
 class ExpeditionViewSet(viewsets.ModelViewSet):
   queryset = Expedition.objects.all()
   serializer_class = ExpeditionSerializer
+
+  def get_permissions(self):
+    if self.action == 'create':
+      return [IsAuthenticated(), IsChargeur()]
+    if self.action in ('update', 'partial_update', 'destroy', 'offres'):
+      return [IsAuthenticated(), IsOwnerEntrepriseOrAdmin()]
+    return [IsAuthenticated()]
+
+  def perform_create(self, serializer):
+    entreprise = getattr(self.request.user, 'entreprise', None)
+    if entreprise is None:
+      raise ValidationError({"entreprise": "Aucune entreprise associée à cet utilisateur."})
+    serializer.save(entreprise=entreprise)
 
   @action(detail=True, methods=['get'])
   def offres(self, request, pk=None):

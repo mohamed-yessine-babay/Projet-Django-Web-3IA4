@@ -11,4 +11,5 @@ wheels/
 venv
 env
 *.sqlite3
+.env
 ExpeditionApp\management

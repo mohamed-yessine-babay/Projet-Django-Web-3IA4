@@ -21,6 +21,12 @@ class OffreAPITests(TestCase):
             "chargeur",
             "1234567/A/B/M201",
         )
+        self.autre_chargeur = self.create_company(
+            "offre_autre_chargeur",
+            "offre.autre.chargeur@gmail.com",
+            "chargeur",
+            "1234566/A/B/M204",
+        )
         self.transporteur = self.create_company(
             "offre_transporteur",
             "offre.transporteur@gmail.com",
@@ -32,6 +38,11 @@ class OffreAPITests(TestCase):
             "offre.autre.transporteur@gmail.com",
             "transporteur",
             "1234569/A/B/M203",
+        )
+        self.admin_user = Utilisateur.objects.create_user(
+            username="admin_offre_test",
+            email="admin.offre@gmail.com",
+            role="Admin",
         )
         self.vehicule = self.create_vehicle(
             "OFF-VEH-001",
@@ -49,6 +60,15 @@ class OffreAPITests(TestCase):
             description="Expedition propre au test offre",
             entreprise=self.chargeur,
         )
+        self.autre_expedition = Expedition.objects.create(
+            ville_depart="Sousse",
+            ville_arrive="Tunis",
+            poids_kg="800.000",
+            date_souhaite=date.today() + timedelta(days=8),
+            description="Autre expedition test offre",
+            entreprise=self.autre_chargeur,
+        )
+        self.client.force_authenticate(user=self.transporteur.gerant)
 
     def create_company(self, username, email, role, matricule):
         gerant = Utilisateur.objects.create_user(
@@ -113,19 +133,22 @@ class OffreAPITests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertTrue(Offre.objects.filter(pk=response.data["id"]).exists())
 
-    def test_invalid_transporteur_and_vehicle_owner_return_400(self):
-        invalid_cases = (
-            self.offer_payload(transporteur=self.chargeur.pk),
+    def test_vehicle_owner_returns_400_and_transporteur_is_deduced(self):
+        bad_response = self.client.post(
+            self.list_url,
             self.offer_payload(vehicule=self.autre_vehicule.pk),
+            format="json",
         )
-        for payload in invalid_cases:
-            with self.subTest(payload=payload):
-                response = self.client.post(
-                    self.list_url,
-                    payload,
-                    format="json",
-                )
-                self.assertEqual(response.status_code, 400)
+        self.assertEqual(bad_response.status_code, 400)
+        self.assertIn("vehicule", bad_response.data)
+
+        spoof_response = self.client.post(
+            self.list_url,
+            self.offer_payload(transporteur=self.autre_transporteur.pk),
+            format="json",
+        )
+        self.assertEqual(spoof_response.status_code, 201)
+        self.assertEqual(spoof_response.data["transporteur"], self.transporteur.pk)
 
     def test_put_patch_and_delete(self):
         offer = self.create_offer()
@@ -154,9 +177,23 @@ class OffreAPITests(TestCase):
         self.assertEqual(delete_response.status_code, 204)
         self.assertEqual(second_delete_response.status_code, 404)
 
-    def test_expedition_offres_action_returns_200_and_404(self):
+    def test_expedition_offres_action_permissions_and_status(self):
         self.create_offer()
 
+        # Transporteur and other chargeur are forbidden
+        self.client.force_authenticate(user=self.transporteur.gerant)
+        self.assertEqual(
+            self.client.get(f"/api/expeditions/{self.expedition.pk}/offres/").status_code,
+            403,
+        )
+        self.client.force_authenticate(user=self.autre_chargeur.gerant)
+        self.assertEqual(
+            self.client.get(f"/api/expeditions/{self.expedition.pk}/offres/").status_code,
+            403,
+        )
+
+        # Owner chargeur and admin can read offers
+        self.client.force_authenticate(user=self.chargeur.gerant)
         response = self.client.get(
             f"/api/expeditions/{self.expedition.pk}/offres/"
         )
@@ -165,3 +202,67 @@ class OffreAPITests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 1)
         self.assertEqual(missing_response.status_code, 404)
+
+        self.client.force_authenticate(user=self.admin_user)
+        self.assertEqual(
+            self.client.get(f"/api/expeditions/{self.expedition.pk}/offres/").status_code,
+            200,
+        )
+
+    def test_offre_permissions_and_scoped_queryset(self):
+        offer_t1 = self.create_offer()
+        offer_t2 = Offre.objects.create(
+            prix=Decimal("120.000"),
+            delai_jours=2,
+            expedition=self.autre_expedition,
+            vehicule=self.autre_vehicule,
+            transporteur=self.autre_transporteur,
+        )
+
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(self.list_url).status_code, 401)
+
+        # Chargeur cannot create offers, and sees only offers on own expeditions
+        self.client.force_authenticate(user=self.chargeur.gerant)
+        self.assertEqual(
+            self.client.post(self.list_url, self.offer_payload(), format="json").status_code,
+            403,
+        )
+        chargeur_list = self.client.get(self.list_url)
+        self.assertEqual(chargeur_list.status_code, 200)
+        self.assertEqual([item["id"] for item in chargeur_list.data], [offer_t1.pk])
+
+        # Transporteur sees only own offers; other transporteur gets 404 from scoped queryset
+        self.client.force_authenticate(user=self.transporteur.gerant)
+        trans_list = self.client.get(self.list_url)
+        self.assertEqual(trans_list.status_code, 200)
+        self.assertEqual([item["id"] for item in trans_list.data], [offer_t1.pk])
+        self.assertEqual(
+            self.client.patch(
+                f"{self.list_url}{offer_t2.pk}/",
+                {"delai_jours": 5},
+                format="json",
+            ).status_code,
+            404,
+        )
+
+        # Admin sees all and can modify/delete any offer
+        self.client.force_authenticate(user=self.admin_user)
+        admin_list = self.client.get(self.list_url)
+        self.assertEqual(admin_list.status_code, 200)
+        self.assertEqual(
+            {item["id"] for item in admin_list.data},
+            {offer_t1.pk, offer_t2.pk},
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"{self.list_url}{offer_t2.pk}/",
+                {"delai_jours": 5},
+                format="json",
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.delete(f"{self.list_url}{offer_t2.pk}/").status_code,
+            204,
+        )

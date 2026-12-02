@@ -21,4 +21,4 @@ class VehiculeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Vehicule
         fields = "__all__"
-        read_only_fields = ("created_at", "updated_at")
+        read_only_fields = ("entreprise", "created_at", "updated_at")

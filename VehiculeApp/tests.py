@@ -13,7 +13,7 @@ class VehiculeAPITests(TestCase):
         self.client = APIClient()
         self.list_url = "/api/vehicules/"
 
-        chargeur_user = Utilisateur.objects.create_user(
+        self.chargeur_user = Utilisateur.objects.create_user(
             username="vehicule_chargeur",
             email="vehicule.chargeur@gmail.com",
             role="chargeur",
@@ -23,9 +23,9 @@ class VehiculeAPITests(TestCase):
             matricule_fiscal="1234567/A/B/M101",
             type_entreprise="chargeur",
             adress="Adresse de test valide a Tunis",
-            gerant=chargeur_user,
+            gerant=self.chargeur_user,
         )
-        transporteur_user = Utilisateur.objects.create_user(
+        self.transporteur_user = Utilisateur.objects.create_user(
             username="vehicule_transporteur",
             email="vehicule.transporteur@gmail.com",
             role="transporteur",
@@ -35,7 +35,24 @@ class VehiculeAPITests(TestCase):
             matricule_fiscal="1234568/A/B/M102",
             type_entreprise="transporteur",
             adress="Adresse de test valide a Sfax",
-            gerant=transporteur_user,
+            gerant=self.transporteur_user,
+        )
+        self.autre_transporteur_user = Utilisateur.objects.create_user(
+            username="vehicule_autre_transporteur",
+            email="vehicule.autre.transporteur@gmail.com",
+            role="transporteur",
+        )
+        self.autre_transporteur = Entreprise.objects.create(
+            raison_sociale="Autre Transporteur vehicule test",
+            matricule_fiscal="1234569/A/B/M103",
+            type_entreprise="transporteur",
+            adress="Adresse de test valide a Sousse",
+            gerant=self.autre_transporteur_user,
+        )
+        self.admin_user = Utilisateur.objects.create_user(
+            username="admin_vehicule_test",
+            email="admin.vehicule@gmail.com",
+            role="Admin",
         )
         self.vehicule = Vehicule.objects.create(
             immatriculation="VHL-TEST-001",
@@ -52,6 +69,7 @@ class VehiculeAPITests(TestCase):
             description="Expedition propre au test vehicule",
             entreprise=self.chargeur,
         )
+        self.client.force_authenticate(user=self.transporteur_user)
 
     def vehicle_payload(self, **overrides):
         payload = {
@@ -83,25 +101,24 @@ class VehiculeAPITests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertTrue(Vehicule.objects.filter(pk=response.data["id"]).exists())
 
-    def test_invalid_capacity_and_owner_return_400(self):
-        invalid_cases = (
-            self.vehicle_payload(
-                immatriculation="VHL-API-002",
-                capacite_kg=0,
-            ),
+    def test_invalid_capacity_returns_400_and_entreprise_is_deduced(self):
+        bad_response = self.client.post(
+            self.list_url,
+            self.vehicle_payload(immatriculation="VHL-API-002", capacite_kg=0),
+            format="json",
+        )
+        self.assertEqual(bad_response.status_code, 400)
+
+        spoof_response = self.client.post(
+            self.list_url,
             self.vehicle_payload(
                 immatriculation="VHL-API-003",
-                entreprise=self.chargeur.pk,
+                entreprise=self.autre_transporteur.pk,
             ),
+            format="json",
         )
-        for payload in invalid_cases:
-            with self.subTest(payload=payload):
-                response = self.client.post(
-                    self.list_url,
-                    payload,
-                    format="json",
-                )
-                self.assertEqual(response.status_code, 400)
+        self.assertEqual(spoof_response.status_code, 201)
+        self.assertEqual(spoof_response.data["entreprise"], self.transporteur.pk)
 
     def test_put_patch_and_delete(self):
         full_update = self.client.put(
@@ -131,3 +148,34 @@ class VehiculeAPITests(TestCase):
         self.assertEqual(patch_response.status_code, 200)
         self.assertEqual(delete_response.status_code, 204)
         self.assertEqual(second_delete_response.status_code, 404)
+
+    def test_vehicule_permissions_and_anonymous_401(self):
+        detail_url = f"{self.list_url}{self.vehicule.pk}/"
+
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(self.list_url).status_code, 401)
+
+        self.client.force_authenticate(user=self.chargeur_user)
+        self.assertEqual(self.client.get(self.list_url).status_code, 200)
+        self.assertEqual(
+            self.client.post(
+                self.list_url,
+                self.vehicle_payload(immatriculation="VHL-CHG-001"),
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        self.client.force_authenticate(user=self.autre_transporteur_user)
+        self.assertEqual(
+            self.client.patch(detail_url, {"disponible": False}, format="json").status_code,
+            403,
+        )
+        self.assertEqual(self.client.delete(detail_url).status_code, 403)
+
+        self.client.force_authenticate(user=self.admin_user)
+        self.assertEqual(
+            self.client.patch(detail_url, {"disponible": False}, format="json").status_code,
+            200,
+        )
+        self.assertEqual(self.client.delete(detail_url).status_code, 204)

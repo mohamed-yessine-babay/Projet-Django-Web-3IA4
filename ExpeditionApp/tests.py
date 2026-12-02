@@ -12,7 +12,7 @@ class ExpeditionAPITests(TestCase):
         self.client = APIClient()
         self.list_url = "/api/expeditions/"
 
-        chargeur_user = Utilisateur.objects.create_user(
+        self.chargeur_user = Utilisateur.objects.create_user(
             username="chargeur_test",
             email="chargeur.test@gmail.com",
             role="chargeur",
@@ -22,10 +22,23 @@ class ExpeditionAPITests(TestCase):
             matricule_fiscal="1234567/A/B/M001",
             type_entreprise="chargeur",
             adress="Adresse de test valide a Tunis",
-            gerant=chargeur_user,
+            gerant=self.chargeur_user,
         )
 
-        transporteur_user = Utilisateur.objects.create_user(
+        self.autre_chargeur_user = Utilisateur.objects.create_user(
+            username="chargeur_autre_test",
+            email="chargeur.autre@gmail.com",
+            role="chargeur",
+        )
+        self.autre_chargeur = Entreprise.objects.create(
+            raison_sociale="Autre Chargeur de test",
+            matricule_fiscal="1234569/A/B/M003",
+            type_entreprise="chargeur",
+            adress="Adresse de test valide a Sousse",
+            gerant=self.autre_chargeur_user,
+        )
+
+        self.transporteur_user = Utilisateur.objects.create_user(
             username="transporteur_test",
             email="transporteur.test@gmail.com",
             role="transporteur",
@@ -35,7 +48,13 @@ class ExpeditionAPITests(TestCase):
             matricule_fiscal="1234568/A/B/M002",
             type_entreprise="transporteur",
             adress="Adresse de test valide a Sfax",
-            gerant=transporteur_user,
+            gerant=self.transporteur_user,
+        )
+
+        self.admin_user = Utilisateur.objects.create_user(
+            username="admin_expedition_test",
+            email="admin.expedition@gmail.com",
+            role="Admin",
         )
 
         self.expedition = Expedition.objects.create(
@@ -47,6 +66,7 @@ class ExpeditionAPITests(TestCase):
             entreprise=self.chargeur,
         )
         self.detail_url = f"{self.list_url}{self.expedition.pk}/"
+        self.client.force_authenticate(user=self.chargeur_user)
 
     def valid_payload(self, **overrides):
         payload = {
@@ -85,15 +105,15 @@ class ExpeditionAPITests(TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertIn("poids_kg", response.data)
 
-    def test_transporteur_enterprise_returns_400(self):
+    def test_spoofed_entreprise_is_ignored_and_assigned_from_user(self):
         response = self.client.post(
             self.list_url,
-            self.valid_payload(entreprise=self.transporteur.pk),
+            self.valid_payload(entreprise=self.autre_chargeur.pk),
             format="json",
         )
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("entreprise", response.data)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["entreprise"], self.chargeur.pk)
 
     def test_equal_cities_return_400_after_normalization(self):
         for departure, arrival in (
@@ -155,3 +175,34 @@ class ExpeditionAPITests(TestCase):
 
         self.assertEqual(first_response.status_code, 204)
         self.assertEqual(second_response.status_code, 404)
+
+    def test_anonymous_and_invalid_token_return_401(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(self.list_url).status_code, 401)
+        self.assertEqual(
+            self.client.get(self.list_url, HTTP_AUTHORIZATION="Token abc").status_code,
+            401,
+        )
+
+    def test_role_and_ownership_permissions(self):
+        self.client.force_authenticate(user=self.transporteur_user)
+        self.assertEqual(self.client.get(self.list_url).status_code, 200)
+        self.assertEqual(
+            self.client.post(self.list_url, self.valid_payload(), format="json").status_code,
+            403,
+        )
+        self.assertEqual(self.client.delete(self.detail_url).status_code, 403)
+
+        self.client.force_authenticate(user=self.autre_chargeur_user)
+        self.assertEqual(
+            self.client.patch(
+                self.detail_url,
+                {"description": "Non autorise"},
+                format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(self.client.delete(self.detail_url).status_code, 403)
+
+        self.client.force_authenticate(user=self.admin_user)
+        self.assertEqual(self.client.delete(self.detail_url).status_code, 204)
